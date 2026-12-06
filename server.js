@@ -875,65 +875,171 @@ function mapRawMemberToPlayer(raw) {
   };
 }
 
-function isAllowedSyncUrl(rawUrl) {
+const STALZONE_CONFIG = {
+  apiBase: (process.env.STALZONE_API_BASE || "https://eapi.stalzone.com").replace(/\/+$/, ""),
+  authBase: (process.env.STALZONE_AUTH_BASE || "https://eapi.stalzone.com").replace(/\/+$/, ""),
+  region: process.env.STALZONE_REGION || "ru",
+  clanId: process.env.STALZONE_CLAN_ID || "a0481c99-8e6b-4759-8d15-9560469f33c0",
+  clientId: process.env.STALZONE_CLIENT_ID || "5668",
+  clientSecret: process.env.STALZONE_CLIENT_SECRET || "nslvAxwnuRriwxDQOwzHfrRhiebExjhADXkNQjc0",
+  redirectUri: process.env.STALZONE_REDIRECT_URI || "https://stalcraft-clan-production.up.railway.app",
+};
+
+const STALZONE_TOKEN_FILE = path.join(getDbDir(), ".stalzone-token.json");
+
+function loadStalzoneToken() {
   try {
-    const parsed = new URL(rawUrl);
-    const host = parsed.hostname.toLowerCase();
-    return parsed.protocol === "https:" && (host === "stalzon.ru" || host.endsWith(".stalzon.ru"));
+    if (process.env.STALZONE_USER_TOKEN && process.env.STALZONE_USER_TOKEN.trim()) {
+      return { access_token: process.env.STALZONE_USER_TOKEN.trim() };
+    }
+    if (!fs.existsSync(STALZONE_TOKEN_FILE)) return null;
+    return JSON.parse(fs.readFileSync(STALZONE_TOKEN_FILE, "utf8"));
   } catch {
-    return false;
+    return null;
   }
 }
 
-app.post("/api/roster/sync-stalzon", requireAdmin, async (req, res) => {
+function saveStalzoneToken(tokenPayload) {
+  ensureDbDir();
+  const data = {
+    access_token: String(tokenPayload.access_token || "").trim(),
+    refresh_token: tokenPayload.refresh_token ? String(tokenPayload.refresh_token) : "",
+    expires_in: Number(tokenPayload.expires_in) || 0,
+    savedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(STALZONE_TOKEN_FILE, JSON.stringify(data, null, 2), "utf8");
+  return data;
+}
+
+function parseOAuthCodeFromInput(rawInput) {
+  const clean = String(rawInput || "").trim();
+  if (!clean) return "";
   try {
-    const body = req.body || {};
-    const clanQuery = String(
-      body.clan || process.env.STALZON_CLAN || readDB().clanName || ""
-    ).trim();
-    const customUrl = String(body.url || process.env.STALZON_API_URL || "").trim();
-    const apiKey = String(body.apiKey || process.env.STALZON_API_KEY || "").trim();
+    const asUrl = new URL(clean);
+    return (asUrl.searchParams.get("code") || "").trim();
+  } catch {
+    const match = clean.match(/[?&]code=([^&]+)/);
+    if (match && match[1]) return decodeURIComponent(match[1]);
+    return clean;
+  }
+}
 
-    if (!customUrl && !clanQuery) {
-      return res.status(400).json({
-        error: "Укажите название/ID клана или URL эндпоинта Stalzon",
-      });
+app.get("/api/stalzone/status", requireAdmin, (req, res) => {
+  const tokenData = loadStalzoneToken();
+  const authorizeUrl =
+    `${STALZONE_CONFIG.authBase}/oauth/authorize` +
+    `?client_id=${encodeURIComponent(STALZONE_CONFIG.clientId)}` +
+    `&redirect_uri=${encodeURIComponent(STALZONE_CONFIG.redirectUri)}` +
+    `&response_type=code`;
+
+  res.json({
+    ok: true,
+    hasToken: Boolean(tokenData && tokenData.access_token),
+    savedAt: tokenData?.savedAt || null,
+    clanId: STALZONE_CONFIG.clanId,
+    region: STALZONE_CONFIG.region,
+    redirectUri: STALZONE_CONFIG.redirectUri,
+    authorizeUrl,
+  });
+});
+
+app.post("/api/stalzone/exchange", requireAdmin, async (req, res) => {
+  try {
+    const code = parseOAuthCodeFromInput(req.body?.codeOrUrl || req.body?.code || "");
+    if (!code) {
+      return res.status(400).json({ error: "Вставьте ссылку с ?code=... или сам код авторизации" });
     }
 
-    let targetUrl = customUrl;
-    if (!targetUrl) {
-      targetUrl = `https://stalzon.ru/api/clan/${encodeURIComponent(clanQuery)}/members`;
-    } else if (targetUrl.includes("{clan}")) {
-      targetUrl = targetUrl.replaceAll("{clan}", encodeURIComponent(clanQuery));
+    const tokenUrl = `${STALZONE_CONFIG.authBase}/oauth/token`;
+    const params = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: STALZONE_CONFIG.clientId,
+      client_secret: STALZONE_CONFIG.clientSecret,
+      redirect_uri: STALZONE_CONFIG.redirectUri,
+      code,
+    });
+
+    const tokenRes = await fetch(tokenUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      },
+      body: params,
+    });
+
+    const rawBody = await tokenRes.text();
+    let parsed = {};
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      parsed = {};
     }
 
-    if (!isAllowedSyncUrl(targetUrl)) {
-      return res.status(400).json({
-        error: "Разрешены только HTTPS-адреса домена stalzon.ru",
-      });
-    }
-
-    const headers = {
-      Accept: "application/json",
-      "User-Agent": "LEGIO-HUB/1.0",
-    };
-    if (apiKey) {
-      headers.Authorization = `Bearer ${apiKey}`;
-      headers["X-API-Key"] = apiKey;
-    }
-
-    const response = await fetch(targetUrl, { headers });
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
+    if (!tokenRes.ok || !parsed.access_token) {
       return res.status(502).json({
-        error: `Источник вернул статус ${response.status}`,
-        url: targetUrl,
-        details: errText.slice(0, 300),
+        error: `Не удалось обменять код на токен (${tokenRes.status})`,
+        details: rawBody.slice(0, 400),
       });
     }
 
-    const data = await response.json();
-    const rawList = extractMembersList(data);
+    const saved = saveStalzoneToken(parsed);
+    const db = readDB();
+    addAuditLog(db, req.session.actor, "STALZONE_AUTH", "Сохранён user access token для Stalzone API");
+    writeDB(db);
+
+    return res.json({
+      ok: true,
+      hasToken: true,
+      savedAt: saved.savedAt,
+    });
+  } catch (err) {
+    console.error("STALZONE EXCHANGE ERROR:", err);
+    return res.status(500).json({ error: err.message || "Ошибка обмена кода на токен" });
+  }
+});
+
+app.post("/api/stalzone/sync", requireAdmin, async (req, res) => {
+  try {
+    const tokenData = loadStalzoneToken();
+    const manualToken = String(req.body?.token || "").trim();
+    const accessToken = manualToken || tokenData?.access_token || "";
+
+    if (!accessToken) {
+      return res.status(400).json({
+        error: "Нет user access token. Сначала авторизуйтесь через Stalzone и обменяйте код на токен.",
+      });
+    }
+
+    const clanId = String(req.body?.clanId || STALZONE_CONFIG.clanId).trim();
+    const region = String(req.body?.region || STALZONE_CONFIG.region).trim();
+    const membersUrl = `${STALZONE_CONFIG.apiBase}/${encodeURIComponent(region)}/clan/${encodeURIComponent(clanId)}/members`;
+
+    const apiRes = await fetch(membersUrl, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+    });
+
+    const rawText = await apiRes.text();
+    let apiData = null;
+    try {
+      apiData = JSON.parse(rawText);
+    } catch {
+      apiData = null;
+    }
+
+    if (!apiRes.ok) {
+      return res.status(502).json({
+        error: `Stalzone API вернул ${apiRes.status}`,
+        url: membersUrl,
+        details: rawText.slice(0, 400),
+      });
+    }
+
+    const rawList = extractMembersList(apiData);
     const parsedMembers = rawList
       .map(mapRawMemberToPlayer)
       .filter((item) => item && item.nick);
@@ -967,8 +1073,8 @@ app.post("/api/roster/sync-stalzon", requireAdmin, async (req, res) => {
     addAuditLog(
       db,
       req.session.actor,
-      "ROSTER_SYNC",
-      `Синхронизация состава (${clanQuery || targetUrl}): +${added} новых, обновлено заметок: ${updatedNotes}`,
+      "STALZONE_SYNC",
+      `Синхронизация клана ${clanId} (${region}): +${added} новых, обновлено заметок: ${updatedNotes}`,
       "",
       snap
     );
@@ -983,10 +1089,8 @@ app.post("/api/roster/sync-stalzon", requireAdmin, async (req, res) => {
       state: publicState(db, req),
     });
   } catch (err) {
-    console.error("STALZON SYNC ERROR:", err);
-    return res.status(500).json({
-      error: err.message || "Ошибка при запросе состава",
-    });
+    console.error("STALZONE SYNC ERROR:", err);
+    return res.status(500).json({ error: err.message || "Ошибка синхронизации с Stalzone API" });
   }
 });
 
