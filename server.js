@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import multer from "multer";
 import fs from "fs";
+import path from "path";
 import crypto from "crypto";
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -11,8 +12,15 @@ const ai = process.env.GEMINI_API_KEY
   ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
   : null;
 
-const DB_FILE = "./db.json";
+const DB_FILE = process.env.DB_PATH || "./db.json";
 const PORT = process.env.PORT || 3000;
+
+function ensureDbDir() {
+  const dir = path.dirname(path.resolve(DB_FILE));
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+}
 
 let adminPin = process.env.CLAN_PIN || process.env.ADMIN_PIN || "1234";
 let officerPin = process.env.OFFICER_PIN || adminPin;
@@ -94,6 +102,7 @@ function normalizeDB(raw) {
 }
 
 function readDB() {
+  ensureDbDir();
   if (!fs.existsSync(DB_FILE)) {
     const initial = normalizeDB(defaultDB);
     fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), "utf8");
@@ -110,6 +119,7 @@ function readDB() {
 }
 
 function writeDB(db) {
+  ensureDbDir();
   fs.writeFileSync(DB_FILE, JSON.stringify(normalizeDB(db), null, 2), "utf8");
 }
 
@@ -635,6 +645,160 @@ app.post("/api/backup/import", requireAdmin, (req, res) => {
   addAuditLog(db, req.session.actor, "BACKUP_IMPORT", "Восстановлены данные клана из JSON-бэкапа", "", snap);
   writeDB(db);
   res.json(publicState(db, req));
+});
+
+function extractMembersList(payload) {
+  if (!payload || typeof payload !== "object") return [];
+  if (Array.isArray(payload)) return payload;
+  const candidates = [
+    payload.members,
+    payload.players,
+    payload.roster,
+    payload.users,
+    payload.data?.members,
+    payload.data?.players,
+    payload.data?.roster,
+    payload.data,
+  ];
+  for (const c of candidates) {
+    if (Array.isArray(c)) return c;
+  }
+  return [];
+}
+
+function mapRawMemberToPlayer(raw) {
+  if (typeof raw === "string") {
+    const nick = raw.trim();
+    return nick ? { nick, note: "", meta: {} } : null;
+  }
+  if (!raw || typeof raw !== "object") return null;
+
+  const nick = String(
+    raw.nick ||
+      raw.nickname ||
+      raw.name ||
+      raw.username ||
+      raw.playerName ||
+      raw.player_name ||
+      ""
+  ).trim();
+
+  if (!nick) return null;
+
+  const rankOrRole = String(
+    raw.rank || raw.role || raw.position || raw.clanRank || raw.clan_rank || ""
+  ).trim();
+
+  const extraParts = [];
+  if (rankOrRole) extraParts.push(rankOrRole);
+  if (raw.id !== undefined && raw.id !== null) extraParts.push(`ID:${raw.id}`);
+  if (raw.status) extraParts.push(`статус:${raw.status}`);
+  if (raw.joinedAt || raw.joined_at) extraParts.push(`вступил:${raw.joinedAt || raw.joined_at}`);
+
+  return {
+    nick,
+    note: extraParts.join(" · "),
+    meta: raw,
+  };
+}
+
+app.post("/api/roster/sync-stalzon", requireAdmin, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const clanQuery = String(
+      body.clan || process.env.STALZON_CLAN || readDB().clanName || ""
+    ).trim();
+    const customUrl = String(body.url || process.env.STALZON_API_URL || "").trim();
+    const apiKey = String(body.apiKey || process.env.STALZON_API_KEY || "").trim();
+
+    if (!customUrl && !clanQuery) {
+      return res.status(400).json({
+        error: "Укажите название/ID клана или URL эндпоинта Stalzon",
+      });
+    }
+
+    let targetUrl = customUrl;
+    if (!targetUrl) {
+      targetUrl = `https://stalzon.ru/api/clan/${encodeURIComponent(clanQuery)}/members`;
+    } else if (targetUrl.includes("{clan}")) {
+      targetUrl = targetUrl.replaceAll("{clan}", encodeURIComponent(clanQuery));
+    }
+
+    const headers = {
+      Accept: "application/json",
+      "User-Agent": "LEGIO-HUB/1.0",
+    };
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+      headers["X-API-Key"] = apiKey;
+    }
+
+    const response = await fetch(targetUrl, { headers });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      return res.status(502).json({
+        error: `Источник вернул статус ${response.status}`,
+        url: targetUrl,
+        details: errText.slice(0, 300),
+      });
+    }
+
+    const data = await response.json();
+    const rawList = extractMembersList(data);
+    const parsedMembers = rawList
+      .map(mapRawMemberToPlayer)
+      .filter((item) => item && item.nick);
+
+    const db = readDB();
+    const snap = makeSnapshot(db);
+
+    let added = 0;
+    let updatedNotes = 0;
+
+    for (const item of parsedMembers) {
+      const existing = db.players.find(
+        (p) => p.nick.toLowerCase() === item.nick.toLowerCase()
+      );
+      if (!existing) {
+        db.players.push({
+          nick: item.nick,
+          active: true,
+          benchReason: "",
+          note: item.note,
+          squad: null,
+          squadHistory: [],
+        });
+        added++;
+      } else if (item.note && !existing.note) {
+        existing.note = item.note;
+        updatedNotes++;
+      }
+    }
+
+    addAuditLog(
+      db,
+      req.session.actor,
+      "ROSTER_SYNC",
+      `Синхронизация состава (${clanQuery || targetUrl}): +${added} новых, обновлено заметок: ${updatedNotes}`,
+      "",
+      snap
+    );
+    writeDB(db);
+
+    return res.json({
+      ok: true,
+      added,
+      updatedNotes,
+      totalFound: parsedMembers.length,
+      sampleRaw: rawList[0] || null,
+      state: publicState(db, req),
+    });
+  } catch (err) {
+    console.error("STALZON SYNC ERROR:", err);
+    return res.status(500).json({
+      error: err.message || "Ошибка при запросе состава",
+    });
+  }
 });
 
 app.listen(PORT, () => {
