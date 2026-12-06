@@ -15,22 +15,120 @@ const ai = process.env.GEMINI_API_KEY
 const DB_FILE = process.env.DB_PATH || "./db.json";
 const PORT = process.env.PORT || 3000;
 
+const HOURLY_BACKUP_MS = 60 * 60 * 1000;
+const DAILY_BACKUP_MS = 24 * 60 * 60 * 1000;
+const MAX_HOURLY_BACKUPS = 24;
+const MAX_DAILY_BACKUPS = 14;
+
+function getDbDir() {
+  return path.dirname(path.resolve(DB_FILE));
+}
+
+function getBackupDir() {
+  return path.join(getDbDir(), "backups");
+}
+
 function ensureDbDir() {
-  const dir = path.dirname(path.resolve(DB_FILE));
+  const dir = getDbDir();
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
 }
 
-let adminPin = process.env.CLAN_PIN || process.env.ADMIN_PIN || "1234";
-let officerPin = process.env.OFFICER_PIN || adminPin;
+function ensureBackupDir() {
+  const backupDir = getBackupDir();
+  if (!fs.existsSync(backupDir)) {
+    fs.mkdirSync(backupDir, { recursive: true });
+  }
+  return backupDir;
+}
+
+const defaultAdminPin = process.env.CLAN_PIN || process.env.ADMIN_PIN || "1234";
+const defaultOfficerPin = process.env.OFFICER_PIN || defaultAdminPin;
+let adminPin = defaultAdminPin;
+let officerPin = defaultOfficerPin;
 const activeTokens = new Map();
+
+const loginAttempts = new Map();
+const MAX_LOGIN_ATTEMPTS = 6;
+const LOGIN_BLOCK_MS = 15 * 60 * 1000;
+
+const apiRateBuckets = new Map();
+const API_WINDOW_MS = 60 * 1000;
+const API_MAX_PER_WINDOW = 120;
+
+function getClientKey(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
+
+function checkLoginLock(key) {
+  const now = Date.now();
+  const entry = loginAttempts.get(key);
+  if (!entry) return { blocked: false, retryAfterSec: 0 };
+
+  if (entry.blockedUntil && entry.blockedUntil > now) {
+    return {
+      blocked: true,
+      retryAfterSec: Math.ceil((entry.blockedUntil - now) / 1000),
+    };
+  }
+
+  if (entry.blockedUntil && entry.blockedUntil <= now) {
+    loginAttempts.delete(key);
+    return { blocked: false, retryAfterSec: 0 };
+  }
+
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+function recordFailedLogin(key) {
+  const now = Date.now();
+  const entry = loginAttempts.get(key) || { count: 0, firstAttemptAt: now, blockedUntil: 0 };
+  if (now - entry.firstAttemptAt > LOGIN_BLOCK_MS) {
+    entry.count = 0;
+    entry.firstAttemptAt = now;
+  }
+  entry.count += 1;
+  if (entry.count >= MAX_LOGIN_ATTEMPTS) {
+    entry.blockedUntil = now + LOGIN_BLOCK_MS;
+  }
+  loginAttempts.set(key, entry);
+}
+
+app.disable("x-powered-by");
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
+
+app.use("/api", (req, res, next) => {
+  const key = getClientKey(req);
+  const now = Date.now();
+  const bucket = apiRateBuckets.get(key);
+  if (!bucket || now - bucket.windowStart > API_WINDOW_MS) {
+    apiRateBuckets.set(key, { count: 1, windowStart: now });
+    return next();
+  }
+  bucket.count += 1;
+  if (bucket.count > API_MAX_PER_WINDOW) {
+    return res.status(429).json({ error: "Слишком много запросов к API, попробуйте чуть позже" });
+  }
+  next();
+});
 
 app.use(express.json({ limit: "5mb" }));
 app.use(express.static("./public"));
 
 const defaultDB = {
   clanName: "Unknown Legio",
+  officerPin: defaultOfficerPin,
   players: [
     { nick: "hapka6411", active: true, benchReason: "", note: "Глава / Колл", squad: null, squadHistory: [] },
     { nick: "JesTerThe", active: true, benchReason: "", note: "", squad: null, squadHistory: [] },
@@ -48,14 +146,16 @@ const defaultDB = {
 function normalizeDB(raw) {
   const base = raw && typeof raw === "object" ? raw : {};
   const players = Array.isArray(base.players)
-    ? base.players.map((p) => ({
-        nick: String(p.nick || "").trim(),
-        active: p.active !== false,
-        benchReason: String(p.benchReason || ""),
-        note: String(p.note || ""),
-        squad: p.squad || null,
-        squadHistory: Array.isArray(p.squadHistory) ? p.squadHistory : [],
-      })).filter((p) => p.nick)
+    ? base.players
+        .map((p) => ({
+          nick: String(p.nick || "").trim(),
+          active: p.active !== false,
+          benchReason: String(p.benchReason || ""),
+          note: String(p.note || ""),
+          squad: p.squad || null,
+          squadHistory: Array.isArray(p.squadHistory) ? p.squadHistory : [],
+        }))
+        .filter((p) => p.nick)
     : [...defaultDB.players];
 
   const squads = Array.isArray(base.squads)
@@ -77,23 +177,30 @@ function normalizeDB(raw) {
         enemyPoints: Number(m.enemyPoints) || 0,
         result: m.result === "loss" ? "loss" : "win",
         players: Array.isArray(m.players)
-          ? m.players.map((mp) => ({
-              nick: String(mp.nick || "").trim(),
-              kills: Number(mp.kills) || 0,
-              deaths: Number(mp.deaths) || 0,
-              assists: Number(mp.assists) || 0,
-              treasury: Number(mp.treasury) || 0,
-              score: Number(mp.score) || 0,
-              rank: String(mp.rank || ""),
-            })).filter((mp) => mp.nick)
+          ? m.players
+              .map((mp) => ({
+                nick: String(mp.nick || "").trim(),
+                kills: Number(mp.kills) || 0,
+                deaths: Number(mp.deaths) || 0,
+                assists: Number(mp.assists) || 0,
+                treasury: Number(mp.treasury) || 0,
+                score: Number(mp.score) || 0,
+                rank: String(mp.rank || ""),
+              }))
+              .filter((mp) => mp.nick)
           : [],
       }))
     : [];
 
   const auditLogs = Array.isArray(base.auditLogs) ? base.auditLogs : [];
+  const resolvedOfficerPin =
+    typeof base.officerPin === "string" && base.officerPin.trim().length >= 4
+      ? base.officerPin.trim()
+      : defaultOfficerPin;
 
   return {
     clanName: String(base.clanName || "Unknown Legio"),
+    officerPin: resolvedOfficerPin,
     players,
     squads,
     matches,
@@ -106,21 +213,66 @@ function readDB() {
   if (!fs.existsSync(DB_FILE)) {
     const initial = normalizeDB(defaultDB);
     fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), "utf8");
+    officerPin = initial.officerPin;
     return initial;
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-    return normalizeDB(parsed);
+    const normalized = normalizeDB(parsed);
+    officerPin = normalized.officerPin;
+    return normalized;
   } catch {
     const initial = normalizeDB(defaultDB);
     fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), "utf8");
+    officerPin = initial.officerPin;
     return initial;
   }
 }
 
 function writeDB(db) {
   ensureDbDir();
-  fs.writeFileSync(DB_FILE, JSON.stringify(normalizeDB(db), null, 2), "utf8");
+  const normalized = normalizeDB(db);
+  normalized.officerPin = officerPin;
+  fs.writeFileSync(DB_FILE, JSON.stringify(normalized, null, 2), "utf8");
+}
+
+function pruneBackups(prefix, maxKeep) {
+  const backupDir = ensureBackupDir();
+  const files = fs
+    .readdirSync(backupDir)
+    .filter((f) => f.startsWith(`${prefix}-`) && f.endsWith(".json"))
+    .sort();
+  if (files.length > maxKeep) {
+    const toDelete = files.slice(0, files.length - maxKeep);
+    for (const file of toDelete) {
+      fs.unlinkSync(path.join(backupDir, file));
+    }
+  }
+}
+
+function runScheduledBackup(kind) {
+  try {
+    const db = readDB();
+    const backupDir = ensureBackupDir();
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const filePath = path.join(backupDir, `${kind}-${stamp}.json`);
+    const safeCopy = {
+      clanName: db.clanName,
+      players: db.players,
+      squads: db.squads,
+      matches: db.matches,
+      savedAt: new Date().toISOString(),
+      kind,
+    };
+    fs.writeFileSync(filePath, JSON.stringify(safeCopy, null, 2), "utf8");
+    if (kind === "hourly") {
+      pruneBackups("hourly", MAX_HOURLY_BACKUPS);
+    } else if (kind === "daily") {
+      pruneBackups("daily", MAX_DAILY_BACKUPS);
+    }
+  } catch (err) {
+    console.error(`BACKUP (${kind}) ERROR:`, err);
+  }
 }
 
 function formatTimeNow() {
@@ -217,20 +369,31 @@ const matchSchema = {
 };
 
 app.post("/api/auth/login", (req, res) => {
+  const clientKey = getClientKey(req);
+  const lock = checkLoginLock(clientKey);
+  if (lock.blocked) {
+    return res.status(429).json({
+      error: `Слишком много неудачных попыток. Повторите через ${lock.retryAfterSec} сек.`,
+    });
+  }
+
+  const db = readDB();
   const { pin, actor } = req.body || {};
   const cleanPin = String(pin || "").trim();
   let role = null;
 
   if (cleanPin === String(adminPin).trim()) {
     role = "leader";
-  } else if (cleanPin === String(officerPin).trim()) {
+  } else if (cleanPin === String(db.officerPin || officerPin).trim()) {
     role = "officer";
   }
 
   if (!role) {
+    recordFailedLogin(clientKey);
     return res.status(401).json({ error: "Неверный PIN-код" });
   }
 
+  loginAttempts.delete(clientKey);
   const token = crypto.randomBytes(24).toString("hex");
   const cleanActor = String(actor || (role === "leader" ? "hapka6411" : "Офицер")).trim() || "hapka6411";
   activeTokens.set(token, { actor: cleanActor, role });
@@ -250,6 +413,7 @@ app.post("/api/auth/officer-pin", requireAdmin, (req, res) => {
   }
   officerPin = nextPin;
   const db = readDB();
+  db.officerPin = nextPin;
   addAuditLog(db, req.session.actor, "OFFICER_PIN", "Обновлён PIN-код доступа для офицеров");
   writeDB(db);
   res.json(publicState(db, req));
@@ -618,10 +782,18 @@ app.post("/api/audit/revert/:logId", requireAdmin, (req, res) => {
   }
 
   const currentSnap = makeSnapshot(db);
-  db.clanName = log.snapshot.clanName;
-  db.players = log.snapshot.players;
-  db.squads = log.snapshot.squads;
-  db.matches = log.snapshot.matches;
+  const restored = normalizeDB({
+    ...db,
+    clanName: log.snapshot.clanName,
+    officerPin: db.officerPin,
+    players: log.snapshot.players,
+    squads: log.snapshot.squads,
+    matches: log.snapshot.matches,
+  });
+  db.clanName = restored.clanName;
+  db.players = restored.players;
+  db.squads = restored.squads;
+  db.matches = restored.matches;
   log.reverted = true;
 
   addAuditLog(db, req.session.actor, "AUDIT_REVERT", `Откат действия: ${log.details}`, log.targetNick || "", currentSnap);
@@ -637,10 +809,19 @@ app.post("/api/backup/import", requireAdmin, (req, res) => {
 
   const db = readDB();
   const snap = makeSnapshot(db);
-  db.clanName = String(body.clanName || db.clanName);
-  db.players = body.players;
-  db.squads = body.squads;
-  db.matches = body.matches;
+  const imported = normalizeDB({
+    clanName: body.clanName || db.clanName,
+    officerPin: db.officerPin,
+    players: body.players,
+    squads: body.squads,
+    matches: body.matches,
+    auditLogs: db.auditLogs,
+  });
+
+  db.clanName = imported.clanName;
+  db.players = imported.players;
+  db.squads = imported.squads;
+  db.matches = imported.matches;
 
   addAuditLog(db, req.session.actor, "BACKUP_IMPORT", "Восстановлены данные клана из JSON-бэкапа", "", snap);
   writeDB(db);
@@ -702,6 +883,16 @@ function mapRawMemberToPlayer(raw) {
   };
 }
 
+function isAllowedSyncUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    return parsed.protocol === "https:" && (host === "stalzon.ru" || host.endsWith(".stalzon.ru"));
+  } catch {
+    return false;
+  }
+}
+
 app.post("/api/roster/sync-stalzon", requireAdmin, async (req, res) => {
   try {
     const body = req.body || {};
@@ -722,6 +913,12 @@ app.post("/api/roster/sync-stalzon", requireAdmin, async (req, res) => {
       targetUrl = `https://stalzon.ru/api/clan/${encodeURIComponent(clanQuery)}/members`;
     } else if (targetUrl.includes("{clan}")) {
       targetUrl = targetUrl.replaceAll("{clan}", encodeURIComponent(clanQuery));
+    }
+
+    if (!isAllowedSyncUrl(targetUrl)) {
+      return res.status(400).json({
+        error: "Разрешены только HTTPS-адреса домена stalzon.ru",
+      });
     }
 
     const headers = {
@@ -802,5 +999,10 @@ app.post("/api/roster/sync-stalzon", requireAdmin, async (req, res) => {
 });
 
 app.listen(PORT, () => {
+  readDB();
+  runScheduledBackup("hourly");
+  runScheduledBackup("daily");
+  setInterval(() => runScheduledBackup("hourly"), HOURLY_BACKUP_MS);
+  setInterval(() => runScheduledBackup("daily"), DAILY_BACKUP_MS);
   console.log(`LEGIO HUB running on http://localhost:${PORT}`);
 });
