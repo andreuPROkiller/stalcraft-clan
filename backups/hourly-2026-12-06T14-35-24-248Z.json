@@ -1,0 +1,623 @@
+{
+  "clanName": "Unknown Legio",
+  "players": [
+    {
+      "nick": "Анрюха_ржавый",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "KSLVZ",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Ozornik_Off",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Mechanik_ZeroOne",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Литруха_Пива",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Tim_BLXXD",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Flutty_",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Drugdeaggww",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Dima_Zlatar",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Котофей_мур_",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Anatoliy_chornuy",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Окнаш",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Var_Gal",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Артём_Диков",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "НиКто_три",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Kunigami_Ryoske",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Kposhkar",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "JesTerThe",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Кобиииии",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Samurai_Chan",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "Mayner_Play",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "XX_МАНУЛ_XX",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "RpglanceR",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "ECCENTYKU",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    },
+    {
+      "nick": "ГончаяГорничная",
+      "active": true,
+      "benchReason": "",
+      "note": "",
+      "squad": null,
+      "squadHistory": []
+    }
+  ],
+  "squads": [
+    {
+      "id": "sq-6ff812a8",
+      "name": "312",
+      "map": "Низина",
+      "goal": ""
+    },
+    {
+      "id": "sq-7ee4e9a9",
+      "name": "321",
+      "map": "Низина",
+      "goal": ""
+    },
+    {
+      "id": "sq-d2a28683",
+      "name": "312",
+      "map": "Низина",
+      "goal": ""
+    },
+    {
+      "id": "sq-d3193b03",
+      "name": "321",
+      "map": "Низина",
+      "goal": ""
+    },
+    {
+      "id": "sq-011393ea",
+      "name": "312",
+      "map": "Низина",
+      "goal": ""
+    },
+    {
+      "id": "sq-35b9c114",
+      "name": "321",
+      "map": "Низина",
+      "goal": ""
+    },
+    {
+      "id": "sq-d25b08b7",
+      "name": "321",
+      "map": "Низина",
+      "goal": ""
+    },
+    {
+      "id": "sq-892a9cdd",
+      "name": "312",
+      "map": "Низина",
+      "goal": ""
+    }
+  ],
+  "matches": [
+    {
+      "id": "7bf57df5-f51f-4206-814e-732c5c4c0e9e",
+      "date": "06.12",
+      "map": "Низина",
+      "enemy": "Нервная Клетка",
+      "ourPoints": 340,
+      "enemyPoints": 525,
+      "result": "win",
+      "players": [
+        {
+          "nick": "Flutty_",
+          "kills": 33,
+          "deaths": 13,
+          "assists": 11,
+          "treasury": 61420,
+          "score": 10376,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Mayner_Play",
+          "kills": 28,
+          "deaths": 14,
+          "assists": 20,
+          "treasury": 21088,
+          "score": 9513,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Литруха_Пива",
+          "kills": 18,
+          "deaths": 14,
+          "assists": 6,
+          "treasury": 30406,
+          "score": 9483,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "XX_МАНУЛ_XX",
+          "kills": 34,
+          "deaths": 18,
+          "assists": 10,
+          "treasury": 41976,
+          "score": 9388,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Kposhkar",
+          "kills": 27,
+          "deaths": 12,
+          "assists": 7,
+          "treasury": 43947,
+          "score": 8784,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "RpglanceR",
+          "kills": 22,
+          "deaths": 11,
+          "assists": 12,
+          "treasury": 20080,
+          "score": 8115,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "ECCENTYKU",
+          "kills": 17,
+          "deaths": 16,
+          "assists": 10,
+          "treasury": 35287,
+          "score": 6624,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Var_Gal",
+          "kills": 13,
+          "deaths": 11,
+          "assists": 13,
+          "treasury": 31892,
+          "score": 5706,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "ГончаяГорничная",
+          "kills": 8,
+          "deaths": 20,
+          "assists": 11,
+          "treasury": 59548,
+          "score": 5480,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "KSLVZ",
+          "kills": 18,
+          "deaths": 15,
+          "assists": 3,
+          "treasury": 67350,
+          "score": 5382,
+          "rank": "Офицер"
+        },
+        {
+          "nick": "Tim_BLXXD",
+          "kills": 11,
+          "deaths": 22,
+          "assists": 7,
+          "treasury": 95481,
+          "score": 4934,
+          "rank": "Офицер"
+        },
+        {
+          "nick": "Окнаш",
+          "kills": 10,
+          "deaths": 14,
+          "assists": 10,
+          "treasury": 21464,
+          "score": 4444,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Котофей_мур_",
+          "kills": 13,
+          "deaths": 19,
+          "assists": 3,
+          "treasury": 28394,
+          "score": 4415,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Samurai_Chan",
+          "kills": 7,
+          "deaths": 16,
+          "assists": 9,
+          "treasury": 37820,
+          "score": 2906,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Drugdeaggww",
+          "kills": 6,
+          "deaths": 19,
+          "assists": 7,
+          "treasury": 4260,
+          "score": 2491,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Anatoliy_chornuy",
+          "kills": 6,
+          "deaths": 5,
+          "assists": 2,
+          "treasury": 5940,
+          "score": 1988,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Анрюха_ржавый",
+          "kills": 5,
+          "deaths": 5,
+          "assists": 2,
+          "treasury": 8694,
+          "score": 1601,
+          "rank": "Сержант"
+        }
+      ]
+    },
+    {
+      "id": "c05160c3-29e4-459d-a020-637aaef32112",
+      "date": "06.12",
+      "map": "Низина",
+      "enemy": "Противник",
+      "ourPoints": 1280,
+      "enemyPoints": 441,
+      "result": "win",
+      "players": [
+        {
+          "nick": "Анрюха_ржавый",
+          "kills": 33,
+          "deaths": 6,
+          "assists": 8,
+          "treasury": 13166,
+          "score": 10004,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "KSLVZ",
+          "kills": 13,
+          "deaths": 8,
+          "assists": 7,
+          "treasury": 13663,
+          "score": 7179,
+          "rank": "Полковник"
+        },
+        {
+          "nick": "Ozornik_Off",
+          "kills": 22,
+          "deaths": 4,
+          "assists": 10,
+          "treasury": 11285,
+          "score": 6636,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Mechanik_ZeroOne",
+          "kills": 8,
+          "deaths": 8,
+          "assists": 7,
+          "treasury": 19541,
+          "score": 6632,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Литруха_Пива",
+          "kills": 20,
+          "deaths": 9,
+          "assists": 10,
+          "treasury": 24950,
+          "score": 6474,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Tim_BLXXD",
+          "kills": 11,
+          "deaths": 5,
+          "assists": 6,
+          "treasury": 30320,
+          "score": 6387,
+          "rank": "Полковник"
+        },
+        {
+          "nick": "Flutty_",
+          "kills": 17,
+          "deaths": 6,
+          "assists": 9,
+          "treasury": 24577,
+          "score": 6297,
+          "rank": "Офицер"
+        },
+        {
+          "nick": "Drugdeaggww",
+          "kills": 2,
+          "deaths": 5,
+          "assists": 2,
+          "treasury": 3095,
+          "score": 5443,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Dima_Zlatar",
+          "kills": 13,
+          "deaths": 7,
+          "assists": 10,
+          "treasury": 13340,
+          "score": 5403,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Котофей_мур_",
+          "kills": 10,
+          "deaths": 10,
+          "assists": 8,
+          "treasury": 17616,
+          "score": 5359,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Anatoliy_chornuy",
+          "kills": 7,
+          "deaths": 4,
+          "assists": 10,
+          "treasury": 6935,
+          "score": 4991,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Окнаш",
+          "kills": 13,
+          "deaths": 7,
+          "assists": 5,
+          "treasury": 9380,
+          "score": 4523,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Var_Gal",
+          "kills": 9,
+          "deaths": 4,
+          "assists": 6,
+          "treasury": 36308,
+          "score": 4401,
+          "rank": "Офицер"
+        },
+        {
+          "nick": "Артём_Диков",
+          "kills": 9,
+          "deaths": 7,
+          "assists": 3,
+          "treasury": 21056,
+          "score": 4271,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "НиКто_три",
+          "kills": 9,
+          "deaths": 15,
+          "assists": 5,
+          "treasury": 37135,
+          "score": 3597,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Kunigami_Ryoske",
+          "kills": 7,
+          "deaths": 3,
+          "assists": 5,
+          "treasury": 5714,
+          "score": 3083,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Kposhkar",
+          "kills": 8,
+          "deaths": 4,
+          "assists": 5,
+          "treasury": 8228,
+          "score": 2938,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "JesTerThe",
+          "kills": 3,
+          "deaths": 6,
+          "assists": 1,
+          "treasury": 0,
+          "score": 1831,
+          "rank": "Лидер"
+        },
+        {
+          "nick": "Кобиииии",
+          "kills": 4,
+          "deaths": 5,
+          "assists": 6,
+          "treasury": 7465,
+          "score": 1660,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Samurai_Chan",
+          "kills": 1,
+          "deaths": 7,
+          "assists": 4,
+          "treasury": 11477,
+          "score": 1628,
+          "rank": "Сержант"
+        },
+        {
+          "nick": "Mayner_Play",
+          "kills": 0,
+          "deaths": 2,
+          "assists": 0,
+          "treasury": 2470,
+          "score": 0,
+          "rank": "Сержант"
+        }
+      ]
+    }
+  ],
+  "savedAt": "2026-12-06T14:35:24.249Z",
+  "kind": "hourly"
+}

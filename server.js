@@ -127,18 +127,10 @@ app.use(express.json({ limit: "5mb" }));
 app.use(express.static("./public"));
 
 const defaultDB = {
-  clanName: "Unknown Legio",
+  clanName: "Clan Hub",
   officerPin: defaultOfficerPin,
-  players: [
-    { nick: "hapka6411", active: true, benchReason: "", note: "Глава / Колл", squad: null, squadHistory: [] },
-    { nick: "JesTerThe", active: true, benchReason: "", note: "", squad: null, squadHistory: [] },
-  ],
-  squads: [
-    { id: "sq-1", name: "Основа / Центр", map: "Низина", goal: "Контроль центра и аирдропов" },
-    { id: "sq-2", name: "Фланг / Разведка", map: "Низина", goal: "Поджим флангов и информация" },
-    { id: "sq-3", name: "Штурм / Хвойник", map: "Хвойник", goal: "Врыв и удержание точек" },
-    { id: "sq-4", name: "Основа / Бердовка", map: "Бердовка", goal: "Работа по позициям" },
-  ],
+  players: [],
+  squads: [],
   matches: [],
   auditLogs: [],
 };
@@ -156,7 +148,7 @@ function normalizeDB(raw) {
           squadHistory: Array.isArray(p.squadHistory) ? p.squadHistory : [],
         }))
         .filter((p) => p.nick)
-    : [...defaultDB.players];
+    : [];
 
   const squads = Array.isArray(base.squads)
     ? base.squads.map((s) => ({
@@ -165,7 +157,7 @@ function normalizeDB(raw) {
         map: String(s.map || "Низина").trim(),
         goal: String(s.goal || "").trim(),
       }))
-    : [...defaultDB.squads];
+    : [];
 
   const matches = Array.isArray(base.matches)
     ? base.matches.map((m) => ({
@@ -199,7 +191,7 @@ function normalizeDB(raw) {
       : defaultOfficerPin;
 
   return {
-    clanName: String(base.clanName || "Unknown Legio"),
+    clanName: String(base.clanName || "Clan Hub"),
     officerPin: resolvedOfficerPin,
     players,
     squads,
@@ -298,7 +290,7 @@ function addAuditLog(db, actor, action, details, targetNick = "", snapshot = nul
   db.auditLogs.unshift({
     id: crypto.randomUUID(),
     time: formatTimeNow(),
-    actor: actor || "hapka6411",
+    actor: actor || "Admin",
     action,
     details,
     targetNick,
@@ -395,7 +387,7 @@ app.post("/api/auth/login", (req, res) => {
 
   loginAttempts.delete(clientKey);
   const token = crypto.randomBytes(24).toString("hex");
-  const cleanActor = String(actor || (role === "leader" ? "hapka6411" : "Офицер")).trim() || "hapka6411";
+  const cleanActor = String(actor || (role === "leader" ? "Admin" : "Офицер")).trim() || "Admin";
   activeTokens.set(token, { actor: cleanActor, role });
   res.json({ ok: true, token, actor: cleanActor, role });
 });
