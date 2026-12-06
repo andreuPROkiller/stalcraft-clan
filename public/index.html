@@ -2085,10 +2085,11 @@
             <div class="flex flex-wrap gap-2">
               ${state.isAdmin ? `
                 <button onclick="syncRosterFromApi(true)" class="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/30 rounded-lg text-xs font-semibold cursor-pointer">Синхронизировать состав</button>
+                <button id="stalzone-sync-now-btn" onclick="runStalzoneSyncNow()" class="px-3.5 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 rounded-lg text-xs font-semibold cursor-pointer">Подтянуть из API</button>
+                <span id="stalzone-sync-status" class="text-xs font-mono text-slate-400 self-center"></span>
                 <button onclick="openUploadModal()" class="px-4 py-2 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 rounded-lg text-sm cursor-pointer">+ Добавить КВ</button>
               ` : ""}
             </div>
-          </div>
 
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-5">
             <div class="panel p-4 border-sky-500/30"><div class="text-xs font-mono text-slate-400">ВЫЛАЗОК / КВ</div><div class="text-2xl font-bold text-sky-400 font-mono mt-1">${seasonMatches.length}</div></div>
@@ -3479,6 +3480,37 @@
     }
 
     fetchState();
+    async function runStalzoneSyncNow() {
+      if (!ensureAdmin()) return;
+      const btn = document.getElementById("stalzone-sync-now-btn");
+      const statusEl = document.getElementById("stalzone-sync-status");
+      if (btn) btn.disabled = true;
+      if (statusEl) statusEl.textContent = "Синхронизация...";
+
+      try {
+        const res = await fetch("/api/stalzone/sync-now", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok || !data.ok) {
+          const msg = data.error || "Не удалось синхронизировать состав";
+          if (statusEl) statusEl.textContent = `Ошибка: ${msg}`;
+          return uiAlert("Ошибка синхронизации", msg);
+        }
+
+        await fetchState();
+        const summary = `+${data.added ?? 0} новых, скрыто ${data.deactivated ?? 0}`;
+        if (statusEl) statusEl.textContent = `Готово: ${summary}`;
+        uiAlert("Состав синхронизирован", `Результат: ${summary}`);
+      } catch {
+        if (statusEl) statusEl.textContent = "Ошибка сети";
+        uiAlert("Ошибка сети", "Не удалось связаться с сервером.");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
   </script>
 </body>
 </html>

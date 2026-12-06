@@ -1094,13 +1094,85 @@ app.post("/api/stalzone/sync", requireAdmin, async (req, res) => {
 });
 // ... здесь идут твои роуты /api/stalzone/status, /api/stalzone/exchange и /api/stalzone/sync ...
 
-const STALZONE_SYNC_INTERVAL_MS = 30 * 60 * 1000; // каждые 30 минут
 
-async function runAutoStalzoneSync() {
+const STALZONE_SYNC_INTERVAL_MS = 5 * 60 * 1000; // каждые 5 минут
+let stalzoneSyncInProgress = false;
+
+// Безопасная синхронизация без потери статы и настроек игроков
+function mergeClanRosterSafely(db, parsedMembers) {
+  if (!Array.isArray(db.players)) db.players = [];
+
+  const apiNickSet = new Set(
+    parsedMembers.map((m) => String(m.nick || "").trim().toLowerCase()).filter(Boolean)
+  );
+
+  let added = 0;
+  let reactivated = 0;
+  let deactivated = 0;
+
+  // 1. Добавляем только тех, кого ещё нет в базе (или возвращаем вернувшихся)
+  for (const member of parsedMembers) {
+    const cleanNick = String(member.nick || "").trim();
+    if (!cleanNick) continue;
+
+    const existing = db.players.find(
+      (p) => String(p.nick || "").trim().toLowerCase() === cleanNick.toLowerCase()
+    );
+
+    if (!existing) {
+      db.players.push({
+        nick: cleanNick,
+        active: true,
+        inClan: true,
+        benchReason: "",
+        note: member.note || "",
+        squad: null,
+        squadHistory: [],
+      });
+      added++;
+    } else {
+      existing.inClan = true;
+      if (existing.active === false && existing.benchReason === "Нет в составе клана (API)") {
+        existing.active = true;
+        existing.benchReason = "";
+        reactivated++;
+      }
+      if (!existing.note && member.note) {
+        existing.note = member.note;
+      }
+    }
+  }
+
+  // 2. Тех, кого нет в актуальном списке API, не удаляем — помечаем неактивными, чтобы не ломать стату
+  for (const player of db.players) {
+    const nickLower = String(player.nick || "").trim().toLowerCase();
+    if (!nickLower) continue;
+
+    if (!apiNickSet.has(nickLower) && player.inClan !== false) {
+      player.inClan = false;
+      if (player.active !== false) {
+        player.active = false;
+        player.benchReason = player.benchReason || "Нет в составе клана (API)";
+        deactivated++;
+      }
+    }
+  }
+
+  return { added, reactivated, deactivated, totalApi: parsedMembers.length };
+}
+
+async function runStalzoneSync({ source = "manual" } = {}) {
+  if (stalzoneSyncInProgress) {
+    return { ok: false, skipped: true, reason: "sync_already_running" };
+  }
+  stalzoneSyncInProgress = true;
+
   try {
-    const tokenData = loadStalzoneToken();
+    const tokenData = typeof loadStalzoneToken === "function" ? loadStalzoneToken() : null;
     const accessToken = tokenData?.access_token || "";
-    if (!accessToken) return;
+    if (!accessToken) {
+      return { ok: false, error: "Токен не найден. Сначала пройди авторизацию через EXBO." };
+    }
 
     const membersUrl = `${STALZONE_CONFIG.apiBase}/${encodeURIComponent(STALZONE_CONFIG.region)}/clan/${encodeURIComponent(STALZONE_CONFIG.clanId)}/members`;
     const apiRes = await fetch(membersUrl, {
@@ -1111,55 +1183,58 @@ async function runAutoStalzoneSync() {
       },
     });
 
-    if (!apiRes.ok) return;
+    if (!apiRes.ok) {
+      const errText = await apiRes.text().catch(() => "");
+      return { ok: false, error: `API вернул ${apiRes.status}: ${errText.slice(0, 200)}` };
+    }
 
     const apiData = await apiRes.json().catch(() => null);
-    const rawList = extractMembersList(apiData);
-    const parsedMembers = rawList.map(mapRawMemberToPlayer).filter((item) => item && item.nick);
+    const rawList = typeof extractMembersList === "function" ? extractMembersList(apiData) : [];
+    const parsedMembers = rawList
+      .map((m) => (typeof mapRawMemberToPlayer === "function" ? mapRawMemberToPlayer(m) : m))
+      .filter((item) => item && item.nick);
 
     const db = readDB();
-    let added = 0;
+    const stats = mergeClanRosterSafely(db, parsedMembers);
 
-    for (const item of parsedMembers) {
-      const existing = db.players.find(
-        (p) => p.nick.toLowerCase() === item.nick.toLowerCase()
-      );
-      if (!existing) {
-        db.players.push({
-          nick: item.nick,
-          active: true,
-          benchReason: "",
-          note: item.note,
-          squad: null,
-          squadHistory: [],
-        });
-        added++;
+    if (stats.added > 0 || stats.reactivated > 0 || stats.deactivated > 0 || source === "manual") {
+      if (typeof addAuditLog === "function") {
+        addAuditLog(
+          db,
+          source === "manual" ? "Admin" : "AutoSync",
+          source === "manual" ? "STALZONE_SYNC" : "STALZONE_AUTO_SYNC",
+          `Синхронизация (${source}): +${stats.added} новых, возвращено ${stats.reactivated}, скрыто/неактивно ${stats.deactivated}`
+        );
       }
-    }
-
-    if (added > 0) {
-      addAuditLog(db, "AutoSync", "STALZONE_AUTO_SYNC", `Автосинхронизация: +${added} новых бойцов`);
       writeDB(db);
     }
+
+    return { ok: true, ...stats };
   } catch (err) {
-    console.error("AUTO STALZONE SYNC ERROR:", err);
+    console.error("STALZONE SYNC ERROR:", err);
+    return { ok: false, error: err.message || "Ошибка синхронизации" };
+  } finally {
+    stalzoneSyncInProgress = false;
   }
 }
 
-app.listen(PORT, () => {
-  readDB();
-  runScheduledBackup("hourly");
-  runScheduledBackup("daily");
-  setInterval(() => runScheduledBackup("hourly"), HOURLY_BACKUP_MS);
-  setInterval(() => runScheduledBackup("daily"), DAILY_BACKUP_MS);
-  setInterval(runAutoStalzoneSync, STALZONE_SYNC_INTERVAL_MS);
-  console.log(`LEGIO HUB running on http://localhost:${PORT}`);
+// Роут для кнопки в админке сайта (проверь, что у тебя используется тот же middleware проверки админа)
+app.post("/api/stalzone/sync-now", async (req, res) => {
+  const result = await runStalzoneSync({ source: "manual" });
+  if (!result.ok) {
+    return res.status(400).json(result);
+  }
+  return res.json(result);
 });
+
 app.listen(PORT, () => {
   readDB();
   runScheduledBackup("hourly");
   runScheduledBackup("daily");
   setInterval(() => runScheduledBackup("hourly"), HOURLY_BACKUP_MS);
   setInterval(() => runScheduledBackup("daily"), DAILY_BACKUP_MS);
+  setInterval(() => {
+    runStalzoneSync({ source: "auto-5m" });
+  }, STALZONE_SYNC_INTERVAL_MS);
   console.log(`LEGIO HUB running on http://localhost:${PORT}`);
 });
