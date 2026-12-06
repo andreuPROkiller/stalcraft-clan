@@ -1092,7 +1092,69 @@ app.post("/api/stalzone/sync", requireAdmin, async (req, res) => {
     return res.status(500).json({ error: err.message || "Ошибка синхронизации с Stalzone API" });
   }
 });
+// ... здесь идут твои роуты /api/stalzone/status, /api/stalzone/exchange и /api/stalzone/sync ...
 
+const STALZONE_SYNC_INTERVAL_MS = 30 * 60 * 1000; // каждые 30 минут
+
+async function runAutoStalzoneSync() {
+  try {
+    const tokenData = loadStalzoneToken();
+    const accessToken = tokenData?.access_token || "";
+    if (!accessToken) return;
+
+    const membersUrl = `${STALZONE_CONFIG.apiBase}/${encodeURIComponent(STALZONE_CONFIG.region)}/clan/${encodeURIComponent(STALZONE_CONFIG.clanId)}/members`;
+    const apiRes = await fetch(membersUrl, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+    });
+
+    if (!apiRes.ok) return;
+
+    const apiData = await apiRes.json().catch(() => null);
+    const rawList = extractMembersList(apiData);
+    const parsedMembers = rawList.map(mapRawMemberToPlayer).filter((item) => item && item.nick);
+
+    const db = readDB();
+    let added = 0;
+
+    for (const item of parsedMembers) {
+      const existing = db.players.find(
+        (p) => p.nick.toLowerCase() === item.nick.toLowerCase()
+      );
+      if (!existing) {
+        db.players.push({
+          nick: item.nick,
+          active: true,
+          benchReason: "",
+          note: item.note,
+          squad: null,
+          squadHistory: [],
+        });
+        added++;
+      }
+    }
+
+    if (added > 0) {
+      addAuditLog(db, "AutoSync", "STALZONE_AUTO_SYNC", `Автосинхронизация: +${added} новых бойцов`);
+      writeDB(db);
+    }
+  } catch (err) {
+    console.error("AUTO STALZONE SYNC ERROR:", err);
+  }
+}
+
+app.listen(PORT, () => {
+  readDB();
+  runScheduledBackup("hourly");
+  runScheduledBackup("daily");
+  setInterval(() => runScheduledBackup("hourly"), HOURLY_BACKUP_MS);
+  setInterval(() => runScheduledBackup("daily"), DAILY_BACKUP_MS);
+  setInterval(runAutoStalzoneSync, STALZONE_SYNC_INTERVAL_MS);
+  console.log(`LEGIO HUB running on http://localhost:${PORT}`);
+});
 app.listen(PORT, () => {
   readDB();
   runScheduledBackup("hourly");
