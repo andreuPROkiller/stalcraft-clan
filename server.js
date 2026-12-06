@@ -877,14 +877,13 @@ function mapRawMemberToPlayer(raw) {
 
 const STALZONE_CONFIG = {
   apiBase: (process.env.STALZONE_API_BASE || "https://eapi.stalzone.com").replace(/\/+$/, ""),
-  authBase: (process.env.STALZONE_AUTH_BASE || "https://eapi.stalzone.com").replace(/\/+$/, ""),
+  authBase: (process.env.STALZONE_AUTH_BASE || "https://exbo.net").replace(/\/+$/, ""),
   region: process.env.STALZONE_REGION || "ru",
   clanId: process.env.STALZONE_CLAN_ID || "a0481c99-8e6b-4759-8d15-9560469f33c0",
   clientId: process.env.STALZONE_CLIENT_ID || "5668",
   clientSecret: process.env.STALZONE_CLIENT_SECRET || "nslvAxwnuRriwxDQOwzHfrRhiebExjhADXkNQjc0",
   redirectUri: process.env.STALZONE_REDIRECT_URI || "https://stalcraft-clan-production.up.railway.app",
 };
-
 const STALZONE_TOKEN_FILE = path.join(getDbDir(), ".stalzone-token.json");
 
 function loadStalzoneToken() {
