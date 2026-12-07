@@ -132,6 +132,11 @@ const defaultDB = {
   players: [],
   squads: [],
   matches: [],
+  seasons: [{ id: "s-main", name: "Основной сезон", startedLabel: "Старт" }],
+  activeSeasonId: "s-main",
+  matchSeasonMap: {},
+  excusedMatches: {},
+  absentMatches: {},
   auditLogs: [],
 };
 
@@ -163,6 +168,7 @@ function normalizeDB(raw) {
     ? base.matches.map((m) => ({
         id: String(m.id || crypto.randomUUID()),
         date: String(m.date || ""),
+        time: String(m.time || ""),
         map: String(m.map || "Низина"),
         enemy: String(m.enemy || "Противник"),
         ourPoints: Number(m.ourPoints) || 0,
@@ -184,6 +190,35 @@ function normalizeDB(raw) {
       }))
     : [];
 
+  const seasons =
+    Array.isArray(base.seasons) && base.seasons.length
+      ? base.seasons.map((s) => ({
+          id: String(s.id || crypto.randomUUID()),
+          name: String(s.name || "Сезон").trim(),
+          startedLabel: String(s.startedLabel || "").trim(),
+        }))
+      : [{ id: "s-main", name: "Основной сезон", startedLabel: "Старт" }];
+
+  const activeSeasonId =
+    typeof base.activeSeasonId === "string" && seasons.some((s) => s.id === base.activeSeasonId)
+      ? base.activeSeasonId
+      : seasons[0].id;
+
+  const matchSeasonMap =
+    base.matchSeasonMap && typeof base.matchSeasonMap === "object" && !Array.isArray(base.matchSeasonMap)
+      ? base.matchSeasonMap
+      : {};
+
+  const excusedMatches =
+    base.excusedMatches && typeof base.excusedMatches === "object" && !Array.isArray(base.excusedMatches)
+      ? base.excusedMatches
+      : {};
+
+  const absentMatches =
+    base.absentMatches && typeof base.absentMatches === "object" && !Array.isArray(base.absentMatches)
+      ? base.absentMatches
+      : {};
+
   const auditLogs = Array.isArray(base.auditLogs) ? base.auditLogs : [];
   const resolvedOfficerPin =
     typeof base.officerPin === "string" && base.officerPin.trim().length >= 4
@@ -196,6 +231,11 @@ function normalizeDB(raw) {
     players,
     squads,
     matches,
+    seasons,
+    activeSeasonId,
+    matchSeasonMap,
+    excusedMatches,
+    absentMatches,
     auditLogs,
   };
 }
@@ -253,6 +293,11 @@ function runScheduledBackup(kind) {
       players: db.players,
       squads: db.squads,
       matches: db.matches,
+      seasons: db.seasons,
+      activeSeasonId: db.activeSeasonId,
+      matchSeasonMap: db.matchSeasonMap,
+      excusedMatches: db.excusedMatches,
+      absentMatches: db.absentMatches,
       savedAt: new Date().toISOString(),
       kind,
     };
@@ -325,6 +370,11 @@ function publicState(db, req) {
     players: db.players,
     squads: db.squads,
     matches: db.matches,
+    seasons: db.seasons,
+    activeSeasonId: db.activeSeasonId,
+    matchSeasonMap: db.matchSeasonMap,
+    excusedMatches: db.excusedMatches,
+    absentMatches: db.absentMatches,
     auditLogs: isAdmin ? db.auditLogs : [],
     isAdmin,
     role: session ? session.role : null,
@@ -793,6 +843,24 @@ app.post("/api/audit/revert/:logId", requireAdmin, (req, res) => {
   res.json(publicState(db, req));
 });
 
+app.post("/api/meta-sync", requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const db = readDB();
+  if (Array.isArray(body.seasons) && body.seasons.length) db.seasons = body.seasons;
+  if (typeof body.activeSeasonId === "string" && body.activeSeasonId) db.activeSeasonId = body.activeSeasonId;
+  if (body.matchSeasonMap && typeof body.matchSeasonMap === "object" && !Array.isArray(body.matchSeasonMap)) {
+    db.matchSeasonMap = body.matchSeasonMap;
+  }
+  if (body.excusedMatches && typeof body.excusedMatches === "object" && !Array.isArray(body.excusedMatches)) {
+    db.excusedMatches = body.excusedMatches;
+  }
+  if (body.absentMatches && typeof body.absentMatches === "object" && !Array.isArray(body.absentMatches)) {
+    db.absentMatches = body.absentMatches;
+  }
+  writeDB(db);
+  res.json(publicState(db, req));
+});
+
 app.post("/api/backup/import", requireAdmin, (req, res) => {
   const body = req.body || {};
   if (!Array.isArray(body.players) || !Array.isArray(body.squads) || !Array.isArray(body.matches)) {
@@ -807,6 +875,11 @@ app.post("/api/backup/import", requireAdmin, (req, res) => {
     players: body.players,
     squads: body.squads,
     matches: body.matches,
+    seasons: body.seasons || db.seasons,
+    activeSeasonId: body.activeSeasonId || db.activeSeasonId,
+    matchSeasonMap: body.matchSeasonMap || db.matchSeasonMap,
+    excusedMatches: body.excusedMatches || db.excusedMatches,
+    absentMatches: body.absentMatches || db.absentMatches,
     auditLogs: db.auditLogs,
   });
 
@@ -814,6 +887,11 @@ app.post("/api/backup/import", requireAdmin, (req, res) => {
   db.players = imported.players;
   db.squads = imported.squads;
   db.matches = imported.matches;
+  db.seasons = imported.seasons;
+  db.activeSeasonId = imported.activeSeasonId;
+  db.matchSeasonMap = imported.matchSeasonMap;
+  db.excusedMatches = imported.excusedMatches;
+  db.absentMatches = imported.absentMatches;
 
   addAuditLog(db, req.session.actor, "BACKUP_IMPORT", "Восстановлены данные клана из JSON-бэкапа", "", snap);
   writeDB(db);

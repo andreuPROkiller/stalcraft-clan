@@ -184,7 +184,7 @@
           <div class="text-[11px] tracking-[0.24em] text-sky-400 font-extrabold">LEGIO // HUB</div>
           <div class="text-[10px] text-slate-400 uppercase tracking-wider">Tactical Clan Terminal</div>
         </div>
-        <span class="text-[10px] px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/25 text-sky-300 font-mono">V3.4</span>
+        <span class="text-[10px] px-2 py-0.5 rounded bg-sky-500/10 border border-sky-400/25 text-sky-300 font-mono">V3.5</span>
       </div>
 
       <div class="p-4 rounded-2xl bg-gradient-to-br from-sky-950/60 via-slate-900/90 to-indigo-950/40 border border-sky-400/25 shadow-lg shadow-sky-950/40">
@@ -533,7 +533,7 @@
       return list.some(n => String(n).toLowerCase() === String(nick).toLowerCase());
     }
 
-    function toggleExcusedForMatchDirect(matchId, nick) {
+   function toggleExcusedForMatchDirect(matchId, nick) {
       if (!ensureAdmin()) return;
       if (!matchId || !nick) return;
       const map = getExcusedMatchesMap();
@@ -547,7 +547,6 @@
       recomputeAutoAbsentForMatch(matchId);
       render(false);
     }
-
     function computeAutoAbsentNicks(matchPlayersList, excusedSet) {
       const presentLower = new Set(
         (matchPlayersList || [])
@@ -574,6 +573,7 @@
       if (autoAbsent.length) abMap[matchId] = autoAbsent;
       else delete abMap[matchId];
       saveAbsentMatchesMap(abMap);
+      syncMetaToServer();
     }
 
     function jumpToMatchFromAttendance(matchId) {
@@ -650,6 +650,7 @@
       if (autoAbsent.length) abMap[matchId] = autoAbsent;
       else delete abMap[matchId];
       saveAbsentMatchesMap(abMap);
+      syncMetaToServer();
     }
 
     function getPlayerColors() { return loadJsonKey(PLAYER_COLORS_KEY, {}); }
@@ -694,7 +695,27 @@
       return raw;
     }
 
-    function saveSeasons(list) { saveJsonKey(SEASONS_KEY, list); }
+    async function syncMetaToServer() {
+      if (!state.isAdmin || !adminToken) return;
+      try {
+        await fetch("/api/meta-sync", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            seasons: getSeasons(),
+            activeSeasonId: getConfiguredActiveSeasonId(),
+            matchSeasonMap: getMatchSeasonMap(),
+            excusedMatches: getExcusedMatchesMap(),
+            absentMatches: getAbsentMatchesMap(),
+          }),
+        });
+      } catch {}
+    }
+
+    function saveSeasons(list) {
+      saveJsonKey(SEASONS_KEY, list);
+      syncMetaToServer();
+    }
 
     function getConfiguredActiveSeasonId() {
       const seasons = getSeasons();
@@ -709,6 +730,7 @@
       if (!seasons.some(s => s.id === seasonId)) return;
       localStorage.setItem(ACTIVE_SEASON_KEY, seasonId);
       activeSeasonId = seasonId;
+      syncMetaToServer();
       render(false);
     }
 
@@ -719,6 +741,7 @@
       const map = getMatchSeasonMap();
       map[matchId] = seasonId;
       saveJsonKey(MATCH_SEASON_MAP_KEY, map);
+      syncMetaToServer();
     }
 
     function resolveMatchSeasonId(match) {
@@ -727,7 +750,7 @@
       const map = getMatchSeasonMap();
       if (match.id && map[match.id] && validIds.has(map[match.id])) return map[match.id];
       if (match.seasonId && validIds.has(match.seasonId)) return match.seasonId;
-      return seasons[0].id;
+      return seasons[seasons.length - 1].id;
     }
 
     async function createNewSeason() {
@@ -748,9 +771,10 @@
         name: name.trim(),
         startedLabel: new Date().toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }),
       };
-      const next = [newSeason, ...seasons];
+      const currentActive = getConfiguredActiveSeasonId();
+      const next = [...seasons, newSeason];
       saveSeasons(next);
-      localStorage.setItem(ACTIVE_SEASON_KEY, newSeason.id);
+      localStorage.setItem(ACTIVE_SEASON_KEY, currentActive);
       activeSeasonId = newSeason.id;
       render(false);
     }
@@ -1027,6 +1051,22 @@
       if (!state.isAdmin && adminToken) {
         adminToken = "";
         localStorage.removeItem("sc_admin_token");
+      }
+      if (Array.isArray(state.seasons) && state.seasons.length) {
+        saveJsonKey(SEASONS_KEY, state.seasons);
+      }
+      if (state.activeSeasonId) {
+        localStorage.setItem(ACTIVE_SEASON_KEY, state.activeSeasonId);
+      }
+      if (state.matchSeasonMap && typeof state.matchSeasonMap === "object" && Object.keys(state.matchSeasonMap).length > 0) {
+        const mergedMap = { ...getMatchSeasonMap(), ...state.matchSeasonMap };
+        saveJsonKey(MATCH_SEASON_MAP_KEY, mergedMap);
+      }
+      if (state.excusedMatches && typeof state.excusedMatches === "object") {
+        saveExcusedMatchesMap(state.excusedMatches);
+      }
+      if (state.absentMatches && typeof state.absentMatches === "object") {
+        saveAbsentMatchesMap(state.absentMatches);
       }
       if (!vsLeftNick && state.players[0]) vsLeftNick = state.players[0].nick;
       if (!vsRightNick && state.players[1]) vsRightNick = state.players[1].nick;
@@ -1521,7 +1561,7 @@
               • Пропусков КВ: <span class="font-mono ${p.missedGames > 0 ? 'text-rose-400' : 'text-emerald-400'}">${p.missedGames}</span>
             </div>
             <div class="flex flex-wrap items-center gap-2 mt-2.5 text-xs">
-              <button onclick="editPlayerCustomProfile('${safeNick}')" class="px-2.5 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/30 cursor-pointer">Девиз и символы</button>
+             ${state.isAdmin ? `<button onclick="editPlayerCustomProfile('${safeNick}')" class="px-2.5 py-1 rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-200 border border-purple-500/30 cursor-pointer">Девиз и символы</button>` : ""}
               ${state.isAdmin ? `
                 <button onclick="editPlayerNote('${encNick}', '${safeNick}', '${safeNote}')" class="px-2.5 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/30 cursor-pointer">Ранг / роль</button>
                 <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-800 border border-slate-700 text-slate-200 cursor-pointer">
@@ -2111,12 +2151,12 @@
                   </button>`).join("")}
               </div>
             </div>
-            ${renderFullScreenFighters(sortedTop)}
+           ${renderFullScreenFighters(sortedTop)}
           </div>
 
-          <div class="grid md:grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             ${state.squads.length ? `
-              <div class="panel p-5">
+              <div class="lg:col-span-4 panel p-5">
                 <h3 class="font-bold text-white uppercase text-xs tracking-wider mb-3 font-mono">SQUADS // SECTORS</h3>
                 ${state.squads.map(s => {
                   const members = stats.filter(p => p.squad === s.id);
@@ -2129,7 +2169,8 @@
                   </div>`;
                 }).join("")}
               </div>` : ""}
-            <div class="panel p-5 space-y-3 ${state.squads.length ? '' : 'md:col-span-2'}">
+
+            <div class="${state.squads.length ? 'lg:col-span-4' : 'lg:col-span-7'} panel p-5 space-y-3">
               <h3 class="font-bold text-white uppercase text-xs tracking-wider mb-3 font-mono">RECORDS // CLAN BEST</h3>
               <div class="bg-slate-900/80 p-3 rounded-lg flex justify-between items-center border border-emerald-500/20">
                 <div><div class="text-xs text-slate-400">МАКСИМУМ УБИЙСТВ В МАТЧЕ</div><div class="text-sm text-white font-semibold">${killLeaders.length ? killLeaders.join(", ") : "—"}</div></div>
@@ -2144,7 +2185,31 @@
                 <div class="text-xl font-bold text-amber-400 font-mono">${topScoreVal}</div>
               </div>
             </div>
-          </div>
+
+            <div class="${state.squads.length ? 'lg:col-span-4' : 'lg:col-span-5'} panel p-5 border-sky-500/25 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-sky-400 uppercase tracking-wider font-mono">PATCH NOTES // V3.5</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/10 text-sky-300 border border-sky-500/25">07.12.2026</span>
+              </div>
+              <ul class="space-y-2 text-xs text-slate-300">
+                <li class="flex items-start gap-2">
+                  <span class="text-sky-400 font-mono">›</span>
+                  <span><b class="text-sky-300">Фильтры и сортировка:</b> открыты всем посетителям во вкладке «Состав».</span>
+                </li>
+                <li class="flex items-start gap-2">
+                  <span class="text-sky-400 font-mono">›</span>
+                  <span><b class="text-sky-300">Сезоны и катки:</b> загрузка идёт в активный сезон, архивы сезонов разделены.</span>
+                </li>
+                <li class="flex items-start gap-2">
+                  <span class="text-sky-400 font-mono">›</span>
+                  <span><b class="text-sky-300">Автобэкап:</b> сохранение сезонов, матчей, статы, отгулов и пропусков.</span>
+                </li>
+                <li class="flex items-start gap-2">
+                  <span class="text-sky-400 font-mono">›</span>
+                  <span><b class="text-sky-300">Патчноут:</b> добавлен блок обновлений на главной рядом с рекордами.</span>
+                </li>
+              </ul>
+            </div>
         `;
       }
 
@@ -2313,7 +2378,6 @@
           .filter(p => {
             const matchSearch = !playerSearch || p.nick.toLowerCase().includes(playerSearch.toLowerCase());
             if (!matchSearch) return false;
-            if (!state.isAdmin) return true;
             if (p.games < playerMinGames) return false;
             if (playerSquadFilter === "none" && p.squad) return false;
             if (playerSquadFilter !== "all" && playerSquadFilter !== "none" && p.squad !== playerSquadFilter) return false;
@@ -2384,53 +2448,50 @@
               <p class="text-xs text-slate-400">Нажми на бойца, чтобы открыть досье, девиз, цвет ника и статистику</p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+           <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex rounded-lg bg-slate-900 border border-slate-700 p-0.5 text-xs">
+                <button type="button" onclick="rosterViewMode='table';render(false)" class="px-3 py-1 rounded-md font-semibold cursor-pointer ${rosterViewMode==='table' ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'}">Таблица</button>
+                <button type="button" onclick="rosterViewMode='tiles';render(false)" class="px-3 py-1 rounded-md font-semibold cursor-pointer ${rosterViewMode==='tiles' ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'}">Плитки</button>
+              </div>
               ${state.isAdmin ? `
                 <button onclick="syncRosterFromApi(true)" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-sky-300 border border-sky-500/30 rounded-lg text-xs font-semibold cursor-pointer">Обновить состав</button>
-                <div class="inline-flex rounded-lg bg-slate-900 border border-slate-700 p-0.5 text-xs">
-                  <button type="button" onclick="rosterViewMode='table';render(false)" class="px-3 py-1 rounded-md font-semibold cursor-pointer ${rosterViewMode==='table' ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'}">Таблица</button>
-                  <button type="button" onclick="rosterViewMode='tiles';render(false)" class="px-3 py-1 rounded-md font-semibold cursor-pointer ${rosterViewMode==='tiles' ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:text-white'}">Плитки</button>
-                </div>
                 <input id="new-player-nick" placeholder="Ник игрока..." class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm" />
                 <button onclick="addPlayer()" class="px-4 py-1.5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold rounded-lg text-sm cursor-pointer">+ Создать</button>
-              ` : `
-                <input value="${playerSearch}" oninput="playerSearch=this.value;render(false)" placeholder="Поиск по нику..." class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs w-44" />
-              `}
+              ` : ""}
             </div>
           </div>
 
-          ${state.isAdmin ? `
-            <div class="panel p-3.5 mb-4 space-y-3 text-xs">
-              <div class="flex flex-wrap justify-between items-center gap-2">
-                <div class="text-slate-300 font-semibold">Всего бойцов: <span class="font-mono text-sky-300">${stats.length}</span> • Показано: <span class="font-mono text-emerald-400">${filteredPlayers.length}</span></div>
+          <div class="panel p-3.5 mb-4 space-y-3 text-xs">
+            <div class="flex flex-wrap justify-between items-center gap-2">
+              <div class="text-slate-300 font-semibold">Всего бойцов: <span class="font-mono text-sky-300">${stats.length}</span> • Показано: <span class="font-mono text-emerald-400">${filteredPlayers.length}</span></div>
 
-                <div class="flex flex-wrap items-center gap-2">
-                  <select onchange="playerSquadFilter=this.value;render(false)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200">
-                    <option value="all" ${playerSquadFilter==='all'?'selected':''}>Все отряды</option>
-                    <option value="none" ${playerSquadFilter==='none'?'selected':''}>Без отряда (лавка)</option>
-                    ${state.squads.map(s => `<option value="${s.id}" ${playerSquadFilter===s.id?'selected':''}>${s.name}</option>`).join("")}
-                  </select>
+              <div class="flex flex-wrap items-center gap-2">
+                <select onchange="playerSquadFilter=this.value;render(false)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200">
+                  <option value="all" ${playerSquadFilter==='all'?'selected':''}>Все отряды</option>
+                  <option value="none" ${playerSquadFilter==='none'?'selected':''}>Без отряда (лавка)</option>
+                  ${state.squads.map(s => `<option value="${s.id}" ${playerSquadFilter===s.id?'selected':''}>${s.name}</option>`).join("")}
+                </select>
 
-                  <select onchange="playerMinGames=+this.value;render(false)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200">
-                    <option value="0" ${playerMinGames===0?'selected':''}>От 0 игр</option>
-                    <option value="1" ${playerMinGames===1?'selected':''}>От 1 игры</option>
-                    <option value="2" ${playerMinGames===2?'selected':''}>От 2+ игр</option>
-                    <option value="3" ${playerMinGames===3?'selected':''}>От 3+ игр</option>
-                  </select>
+                <select onchange="playerMinGames=+this.value;render(false)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200">
+                  <option value="0" ${playerMinGames===0?'selected':''}>От 0 игр</option>
+                  <option value="1" ${playerMinGames===1?'selected':''}>От 1 игры</option>
+                  <option value="2" ${playerMinGames===2?'selected':''}>От 2+ игр</option>
+                  <option value="3" ${playerMinGames===3?'selected':''}>От 3+ игр</option>
+                </select>
 
-                  <input value="${playerSearch}" oninput="playerSearch=this.value;render(false)" placeholder="Ник..." class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 w-40" />
-                </div>
+                <input id="roster-search-input" value="${playerSearch.replace(/"/g, "&quot;")}" oninput="playerSearch=this.value;render(false);setTimeout(()=>{const el=document.getElementById('roster-search-input');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}},0)" placeholder="Ник..." class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 w-40 text-white" />
               </div>
+            </div>
 
-              <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/70">
-                <span class="text-slate-400 mr-1 font-mono">Сортировка:</span>
-                ${quickSortButtons.map(([key, label]) => `
-                  <button type="button" onclick="playerSortBy='${key}';render(false)" class="px-3 py-1 rounded-lg font-semibold cursor-pointer ${playerSortBy===key ? 'bg-sky-500 text-slate-950 shadow-sm shadow-sky-400/40' : 'bg-slate-900/90 text-slate-300 border border-slate-800 hover:border-sky-500/40'}">${label}</button>
-                `).join("")}
-              </div>
-            </div>` : ""}
+            <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/70">
+              <span class="text-slate-400 mr-1 font-mono">Сортировка:</span>
+              ${quickSortButtons.map(([key, label]) => `
+                <button type="button" onclick="playerSortBy='${key}';render(false)" class="px-3 py-1 rounded-lg font-semibold cursor-pointer ${playerSortBy===key ? 'bg-sky-500 text-slate-950 shadow-sm shadow-sky-400/40' : 'bg-slate-900/90 text-slate-300 border border-slate-800 hover:border-sky-500/40'}">${label}</button>
+              `).join("")}
+            </div>
+          </div>
 
-          ${(state.isAdmin && rosterViewMode === "tiles") ? `
+          ${(rosterViewMode === "tiles") ? `
             <div class="space-y-6">
               <div>
                 <div class="text-xs font-mono uppercase tracking-wider text-amber-300 mb-2.5">COMMAND // ГЛАВНЫЕ И ОФИЦЕРЫ (${commandPlayers.length})</div>
@@ -3233,7 +3294,7 @@
       const sel = document.getElementById("m-season");
       if (!sel) return;
       const seasons = getSeasons();
-      const chosen = selectedId || (activeSeasonId !== "all" && activeSeasonId !== "active" ? activeSeasonId : getConfiguredActiveSeasonId());
+      const chosen = selectedId || getConfiguredActiveSeasonId();
       sel.innerHTML = seasons.map(s => `<option value="${s.id}" ${s.id === chosen ? "selected" : ""}>${s.name}</option>`).join("");
     }
 
@@ -3426,14 +3487,14 @@
       const data = await res.json();
       if (!res.ok) return uiAlert("Ошибка сохранения", data.error);
 
-      const created = (data.matches || []).find(m => !prevMatchIds.has(m.id)) || (data.matches || [])[0];
+      const newMatches = (data.matches || []).filter(m => !prevMatchIds.has(m.id));
+      const created = newMatches[newMatches.length - 1] || newMatches[0];
       const targetMatchId = editingMatchId || (created && created.id);
       if (targetMatchId) {
         bindMatchToSeason(targetMatchId, chosenSeasonId);
         saveAttendanceStateForMatch(targetMatchId, normalizedPlayers);
       }
 
-      activeSeasonId = chosenSeasonId;
       state = data;
       previewPlayers = [];
       closeUploadModal();
